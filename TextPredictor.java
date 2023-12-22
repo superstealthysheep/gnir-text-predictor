@@ -1,116 +1,195 @@
+// maybe later I'll make the tokens be larger than characters too
 import java.lang.Math;
+import java.util.Arrays;
+import java.util.ArrayList;
+import java.io.*;
+import java.lang.StringBuilder;
 
 public class TextPredictor {
     public static void main(String[] args) throws Exception {
-        YummyArray<Character> alphabet = new YummyArray<Character>();
+        BijectiveArray<Character> alphabet = new BijectiveArray<Character>();
         // char[] letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ".toCharArray();
-        char[] letters = "cG".toCharArray();
+        char[] letters = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ 1234567890[]().,?!;:'-\n\"").toCharArray(); // gatsby alphabet
+        // char[] letters = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ []().,?!;:'-\n\"").toCharArray(); // gatsby alphabet
+        // char[] letters = "cG".toCharArray();
         for (char l : letters) alphabet.add(l);
 
+        // char[] input = "ccGGGGGccGGGcGcccGcGGGGGGcGGGcG".toCharArray();
         // char[] input = "JOHN THE CAT WENT TO THE STORE AND BOUGHT EIGHTEEN DOLLARS OF BREAD TO FEED TO HIS DOG NAMED JIM AND JIM ATE THE BREAD AND THEN JOHN THE CAT DECIDED TO REFLECT ON HIS LIFE UP UNTIL THAT POINT AND SO HE WENT ON A LONG JOURNEY TO THE MOUNTAINS AT THE EDGE OF THE WORLD WHERE A GREAT SAGE TOLD JOHN THE CAT THAT HE PROBABLY SHOULD NOT HAVE ABANDONED JIM THE DOG AT HIS HOME AND COME TO THIS LONELY MOUNTAIN THEN JOHN THE CAT WEPT AND SOBBED AND CRIED THE END".toCharArray();
-        char[] input = "ccGGGGGccGGGcGcccGcGGGGGGcGGGcG".toCharArray();
-        float[][][] weights = populateTensor(input, alphabet);
-
-        // print tensor
-        // for (int i = 0; i < alphabet.size; i++) {
-        //     for (int j = 0; j < alphabet.size; j++) {
-        //         for (int k = 0; k < alphabet.size; k++) {
-        //             System.out.println("" + alphabet.get(i) + alphabet.get(j) + alphabet.get(k) + ": " + weights[i][j][k]);
-        //         }
-        //     }
-        // }
-
-        // System.out.println(score(input, weights, alphabet));
-        // print tensor
-        System.out.println(weights.toString());
-        
-        System.out.println(score(input, weights, alphabet));
-
-        char[] seed = new char[2];
-        seed = "cc".toCharArray();
-        System.out.print(seed);
-        for (int i = 0; i < 10; i++) {
-            char next = nextChar(seed, weights, alphabet);
-            System.out.print(next);
-            seed[0] = seed[1];
-            seed[1] = next;
+        BufferedReader br =  new BufferedReader(new FileReader("01 - The Fellowship Of The Ring.txt"));
+        StringBuilder sb = new StringBuilder();
+        while(br.ready()) {
+            char c = (char) br.read();
+            if (c != '\\' && c != '\r') {
+                sb.append(c);
+            }
         }
+        br.close();
+        char[] input = sb.toString().toUpperCase().toCharArray();
+        
+        int contextSize = 6; 
+        Tensor weights = populateTensor(input, alphabet, contextSize);
+        Tensor evenWeights = new Tensor(contextSize, alphabet.size); // completely unpopulated, means even probability
+
+        // print tensor
+        // System.out.println(weights.toString());
+        
+        // System.out.println("Source: " + String.valueOf(input));
+        System.out.println("Source T score: " + score(input, weights, alphabet));
+        System.out.println("Source U score: " + score(input, evenWeights, alphabet));
+
+        char[] seed = "RING F".toCharArray();
+        CharBuffer buff = new CharBuffer(seed);
+        System.out.print("Output: ");
+        System.out.print(seed);
+        StringBuilder output = new StringBuilder();
+        for (int i = 0; i < 1000; i++) {
+            char next = nextChar(buff, weights, alphabet);
+            output.append(next);
+            buff.write(next);
+        }
+        System.out.println(output);
+
+        System.out.println("Output T score: " + score(output.toString().toCharArray(), weights, alphabet));
+        System.out.println("Output U score: " + score(output.toString().toCharArray(), evenWeights, alphabet));
+
+        // char[] sample = "WEEP SEEP SLEEP SHEEP LEAP ONCE UPON A TIME THERE LIVED A CAT NAMED JOHN. HE SOUGHT THE ONE RING BUT WAS CORRUPTED BY ITS POWER. THEN HE DID BAD STUFF AND STUFF THE END. JUST KIDDING, THEN HIS FRIEND JIM THE DOG SHOWED UP AND WAS SAD AND WEPT AND SOBBED AND CRIED AT HOW FAR HIS FRIEND HAD FALLEN THE END.".toCharArray();
+        // System.out.println("\"Sample\": " + String.valueOf(sample));
+        // System.out.println("Sample T score: " + score(sample, weights, alphabet));
+        // System.out.println("Sample U score: " + score(sample, evenWeights, alphabet));
     }
 
-    // public static float[][][] populateTensor(Character[] input, Character[] ) {
-    //     int al = alphabet.length;
-    //     float[][][] result = new Character[al][al][al]
-    // }
 
-    public static float[][][] populateTensor(char[] input, YummyArray<Character> alphabet) throws Exception {
-        float[][][] result = new float[alphabet.size][alphabet.size][alphabet.size];
-
-        float[][] denominator = new float[alphabet.size][alphabet.size];
+    public static Tensor populateTensor(char[] input, BijectiveArray<Character> alphabet, int contextSize) throws Exception {
+        Tensor result = new Tensor(contextSize+1, alphabet.size);
+        // Tensor denominators = new Tensor(contextSize-1, alphabet.size); // could just save these as the `values` of the `Tensors`
+        // one level up from the leaves
 
         // tally up all the groups of three characters
-        for (int pos = 2; pos < input.length; pos++) {
-            // System.err.println(pos);
-            int i, j, k;
-            try {
-                i = alphabet.indexOf(input[pos-2]);
-                j = alphabet.indexOf(input[pos-1]);
-                k = alphabet.indexOf(input[pos]);
-            } catch (NullPointerException e) {
-                throw new Exception("Encountered foreign letter near character " + pos);
+        for (int pos = contextSize; pos < input.length; pos++) {
+            // Find the correct tensor entry for this context
+            int[] index = new int[contextSize+1]; // the list of indices corresponding to this symbol/token given the preceding context
+            for (int i = 0; i < contextSize+1; i++) {
+                char symbol = input[pos-(contextSize)+i];
+                try {
+                    index[i] = alphabet.indexOf(symbol);
+                } catch (NullPointerException e) {
+                    // for data-cleaning purposes: print characters surrounding bad character
+                    for (int idx = Math.max(0,pos-10); idx < pos+10; idx++) { // TODO: fix the bounds on this
+                        System.err.print(input[idx]);
+                    }
+                    System.err.println();
+                    throw new Exception("Encountered foreign character " + symbol + " at position " + pos);
+                }
             }
 
-            result[i][j][k]++;
-            denominator[i][j]++;
+            // System.out.println(Arrays.toString(index));
+            // increment value, denominator
+            float oldValue = result.getValue(index);
+            oldValue = (Float.isNaN(oldValue) ? 0F : oldValue);
+            result.setValue(index, 1 + oldValue);    
+            
+            // the denominators are stored in the one-up-from leaf nodes
+            int[] contextIndex = Arrays.copyOfRange(index, 0, contextSize); // just `indices` with the last index ommitted
+            float oldDenom = result.getValue(contextIndex);
+            oldDenom = (Float.isNaN(oldDenom) ? 0F : oldDenom);
+            result.setValue(contextIndex, 1 + oldDenom);
         }
 
+        // System.out.println(result);
+        // System.out.println(denominators);
         // normalize so that the sum over k of result[i][j][k] = 1 forall i,j
-        for (int i = 0; i < alphabet.size; i++) {
-            for (int j = 0; j < alphabet.size; j++) {
-                for (int k = 0; k < alphabet.size; k++) {
-                    result [i][j][k] = (denominator[i][j] != 0 ?
-                        result[i][j][k] /= denominator[i][j] :
-                        (float) 1 / alphabet.size); // could optimize but nah
-                } 
+        // int[] contextIndex = new int[contextSize-1]; // start off with contextIndex = [0, 0, ..., 0, 0]
+
+        ArrayList<Tensor> columns = result.iterator(1);
+        for (Tensor column : columns) { // loop through all the possible preceding contexts [0, ..., 0], [0, ..., 1], etc.
+            float denom = column.value;
+            if (column == null) continue; // no need to normalize non-existent columns. Columns should never be null, though.
+            for (int i = 0; i < alphabet.size; i++) {
+                // float old_value = colum;n.getValue()
+                float new_value;
+                if (denom != 0) {
+                    new_value = (float) column.getValue(new int[] {i}) / denom;
+                } else { // I think this should be unreachable because for any existing column, `denom` shouldn't be zero?
+                    System.out.println("This should be unreachable: Normalizing column with denom = 0");
+                    new_value = 1f / alphabet.size;
+                }
+                column.setValue(new int[] {i}, new_value);
             }
         }
+        
         return result;
     }
     // public static int ()
 
-    public static float score(char[] input, float[][][] weights, YummyArray<Character> alphabet) throws Exception {
+    public static float score(char[] input, Tensor weights, BijectiveArray<Character> alphabet) throws Exception {
         float score = 0;
-        for (int pos = 2; pos < input.length; pos++) {
-            int i, j, k;
-            try {
-                i = alphabet.indexOf(Character.valueOf(input[pos-2]));
-                j = alphabet.indexOf(Character.valueOf(input[pos-1]));
-                k = alphabet.indexOf(Character.valueOf(input[pos]));
-            } catch (NullPointerException e) {
-                throw new Exception("Encountered foreign letter near character " + pos);
+        int contextSize = weights.dimension-1;
+        
+        for (int pos = contextSize; pos < input.length; pos++) { // sliding window thing
+            int[] index = new int[contextSize+1]; // the list of indices corresponding to this symbol/token given the preceding context
+            for (int i = 0; i < contextSize+1; i++) {
+                char symbol = input[pos-(contextSize)+i];
+                try {
+                    index[i] = alphabet.indexOf(symbol);
+                } catch (NullPointerException e) {
+                    throw new Exception("Encountered foreign character " + symbol + " at position " + pos);
+                }
             }
-            score += Math.log(weights[i][j][k])/Math.log(2);
+            
+            // get the index for the column too (hacky code but I'm in a rush)
+            int[] contextIndex = Arrays.copyOfRange(index, 0, contextSize); // just `indices` with the last index ommitted
+
+            Tensor column = weights.getSubarray(contextIndex);
+            float prob;
+            if (column != null) {
+                prob = weights.getValue(index);
+                if (Float.isNaN(prob)) { // a valid column but a NaN means this completion has probability 0
+                    prob = 0; // this is very bad though
+                    System.err.print("Encountered zero-probability completion! Score will explode now.");
+                    System.out.println("Position: " + String.valueOf(pos));
+                }
+            } else { // if the column is never logged, default to the even probability distribution
+                prob = 1f / alphabet.size;
+            }
+
+            // float prob = weights.getValue(index);
+            // prob = (Float.isNaN(prob) ? 1f / alphabet.size : prob); // if column found, default even probability
+
+            score += Math.log(prob)/Math.log(2);
         }
 
         return score;
     }
 
-    public static char nextChar(char[] seed, float[][][] weights, YummyArray<Character> alphabet) throws Exception {
-        int i, j;
-        try {
-            i = alphabet.indexOf(Character.valueOf(seed[0]));
-            j = alphabet.indexOf(Character.valueOf(seed[1]));
-        } catch (NullPointerException e) {
-            throw new Exception("Seed " +  " contains foreign letter");
-        }
-        float[] column = weights[i][j];
-        float accum = 0;
-        double rand = Math.random();
-        for (int idx = 0; idx < alphabet.size; idx++) {
-            accum += column[idx];
-            if (accum >= rand) {
-                return alphabet.get(idx);
+    public static char nextChar(CharBuffer buff, Tensor weights, BijectiveArray<Character> alphabet) throws Exception {
+        // int pos = seed.length-1;
+        int contextSize = weights.dimension-1; // Here `contextSize` referse to the number of preceding symbols. 
+        int[] contextPath = new int[contextSize]; // the list of indices corresponding to this symbol/token given the preceding context
+        for (int i = 0; i < contextSize; i++) {
+            char symbol = buff.get(i-contextSize);
+            try {
+                contextPath[i] = alphabet.indexOf(symbol);
+            } catch (NullPointerException e) {
+                throw new Exception("Encountered foreign character " + symbol + " in context");
             }
         }
-        return alphabet.get(alphabet.size-1); // in case everything barely doesn't add up
+
+        Tensor column = weights.getSubarray(contextPath);
+        if (column != null) {
+            float accum = 0;
+            double rand = Math.random();
+            for (int idx = 0; idx < alphabet.size; idx++) {
+                float weight = column.getValue(new int[] {idx});
+                accum += (Float.isNaN(weight) ? 0F : weight);
+                if (accum >= rand) {
+                    return alphabet.get(idx);
+                }
+            }
+            return alphabet.get(alphabet.size-1); // in case everything barely doesn't add up
+        } else { // if we have a never-before seen context column
+            int idx = (int) (Math.random() * alphabet.size); // maybe consider better priors for this
+            return alphabet.get(idx);
+        }
     }
 }

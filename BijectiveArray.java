@@ -2,12 +2,12 @@
 import java.util.ArrayList;
 import java.util.HashMap;
 
-public class YummyArray<T> {
+public class BijectiveArray<T> {
     public ArrayList<T> array; // public for easy iteration
     public HashMap<T,Integer> indices;
     public int size;
 
-    public YummyArray() {
+    public BijectiveArray() {
         array = new ArrayList<T>();
         indices = new HashMap<T,Integer>();
         size = 0;
@@ -19,7 +19,6 @@ public class YummyArray<T> {
         }   
         array.add(new_elt);
         indices.put(new_elt, size++);
-        // System.out.println(indices);
         return true;
     }
 
@@ -28,8 +27,6 @@ public class YummyArray<T> {
     }
 
     public int indexOf(T target) {
-        // System.out.println(indices);
-        // System.out.println(target);
         return indices.get(target);
     }
 
