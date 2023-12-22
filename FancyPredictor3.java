@@ -43,21 +43,22 @@ public class FancyPredictor3 {
         System.out.println("Source U score: " + score(input, evenWeights, alphabet));
 
         // char[] seed = new char[contextSize-1];
-        // char[] buff = "RING".toCharArray();
-        // int pos = 0; // circular buffer
+
         char[] seed = "RING".toCharArray();
+        CharBuffer buff = new CharBuffer(seed);
         System.out.print("Output: ");
         System.out.print(seed);
         StringBuilder output = new StringBuilder();
         for (int i = 0; i < 1000; i++) {
-            char next = nextChar(seed, weights, alphabet);
+            char next = nextChar(buff, weights, alphabet);
             // System.out.print(next);
             output.append(next);
 
-            for (int j = 0; j < seed.length-1; j++) {
-                seed[j] = seed[j+1];
-            }
-            seed[seed.length-1] = next;
+            buff.write(next);
+            // for (int j = 0; j < seed.length-1; j++) {
+            //     seed[j] = seed[j+1];
+            // }
+            // seed[seed.length-1] = next;
         }
         System.out.println(output);
 
@@ -208,24 +209,6 @@ public class FancyPredictor3 {
         }
     }
 
-    // Takes a list representing a base-`base` number and increments it. Returns `null` if overflow occurs
-    // Note: modifies `input`
-    private static int[] increment(int[] input, int base) {
-        input[input.length-1]++;
-        for (int place = input.length-1; place >= 1; place--) {
-          if (input[place] < base) { break; } 
-          else {
-            input[place] -= base;
-            input[place-1]++;
-          }
-          if (input[0] >= base) {
-            return null; // overflow!
-          }
-        }
-        return input;
-    }
-
-
     public static Tensor populateTensor(char[] input, YummyArray<Character> alphabet, int contextSize) throws Exception {
         Tensor result = new Tensor(contextSize+1, alphabet.size);
         // Tensor denominators = new Tensor(contextSize-1, alphabet.size); // could just save these as the `values` of the `Tensors`
@@ -284,20 +267,6 @@ public class FancyPredictor3 {
             }
         }
         
-
-        // for (int dim = 0; dim < contextSize-1; dim++) { 
-            
-        // }
-        // for (int i = 0; i < alphabet.size; i++) {
-        //     for (int j = 0; j < alphabet.size; j++) {
-        //         float denominator =
-        //         for (int k = 0; k < alphabet.size; k++) {
-        //             result [i][j][k] = (denominator[i][j] != 0 ?
-        //                 result[i][j][k] /= denominator[i][j] :
-        //                 (float) 1 / alphabet.size); // could optimize but nah
-        //         } 
-        //     }
-        // }
         return result;
     }
     // public static int ()
@@ -342,20 +311,20 @@ public class FancyPredictor3 {
         return score;
     }
 
-    public static char nextChar(char[] seed, Tensor weights, YummyArray<Character> alphabet) throws Exception {
-        int pos = seed.length-1;
+    public static char nextChar(CharBuffer buff, Tensor weights, YummyArray<Character> alphabet) throws Exception {
+        // int pos = seed.length-1;
         int contextSize = weights.dimension-1; // Here `contextSize` referse to the number of preceding symbols. 
-        int[] contextIndex = new int[contextSize]; // the list of indices corresponding to this symbol/token given the preceding context
+        int[] contextPath = new int[contextSize]; // the list of indices corresponding to this symbol/token given the preceding context
         for (int i = 0; i < contextSize; i++) {
-            char symbol = seed[pos-(contextSize-1)+i];
+            char symbol = buff.get(i-contextSize);
             try {
-                contextIndex[i] = alphabet.indexOf(symbol);
+                contextPath[i] = alphabet.indexOf(symbol);
             } catch (NullPointerException e) {
-                throw new Exception("Encountered foreign character " + symbol + " at position " + pos);
+                throw new Exception("Encountered foreign character " + symbol + " in context");
             }
         }
 
-        Tensor column = weights.getSubarray(contextIndex);
+        Tensor column = weights.getSubarray(contextPath);
         if (column != null) {
             float accum = 0;
             double rand = Math.random();
