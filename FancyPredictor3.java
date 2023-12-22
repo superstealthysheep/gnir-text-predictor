@@ -31,7 +31,7 @@ public class FancyPredictor3 {
         br.close();
         char[] input = sb.toString().toUpperCase().toCharArray();
         
-        int contextSize = 3;
+        int contextSize = 4; // shift by 1 to actually represent context size
         Tensor weights = populateTensor(input, alphabet, contextSize);
         Tensor evenWeights = new Tensor(contextSize, alphabet.size); // completely unpopulated, means even probability
 
@@ -43,7 +43,9 @@ public class FancyPredictor3 {
         System.out.println("Source U score: " + score(input, evenWeights, alphabet));
 
         // char[] seed = new char[contextSize-1];
-        char[] seed = "RI".toCharArray();
+        // char[] buff = "RING".toCharArray();
+        // int pos = 0; // circular buffer
+        char[] seed = "RING".toCharArray();
         System.out.print("Output: ");
         System.out.print(seed);
         StringBuilder output = new StringBuilder();
@@ -52,20 +54,20 @@ public class FancyPredictor3 {
             // System.out.print(next);
             output.append(next);
 
-            for (int j = 0; j < contextSize-2; j++) {
+            for (int j = 0; j < seed.length-1; j++) {
                 seed[j] = seed[j+1];
             }
-            seed[contextSize-2] = next;
+            seed[seed.length-1] = next;
         }
         System.out.println(output);
 
         System.out.println("Output T score: " + score(output.toString().toCharArray(), weights, alphabet));
         System.out.println("Output U score: " + score(output.toString().toCharArray(), evenWeights, alphabet));
 
-        char[] sample = "WEEP SEEP SLEEP SHEEP LEAP ONCE UPON A TIME THERE LIVED A CAT NAMED JOHN. HE SOUGHT THE ONE RING BUT WAS CORRUPTED BY ITS POWER. THEN HE DID BAD STUFF AND STUFF THE END. JUST KIDDING, THEN HIS FRIEND JIM THE DOG SHOWED UP AND WAS SAD AND WEPT AND SOBBED AND CRIED AT HOW FAR HIS FRIEND HAD FALLEN THE END.".toCharArray();
-        System.out.println("\"Sample\": " + String.valueOf(sample));
-        System.out.println("Sample T score: " + score(sample, weights, alphabet));
-        System.out.println("Sample U score: " + score(sample, evenWeights, alphabet));
+        // char[] sample = "WEEP SEEP SLEEP SHEEP LEAP ONCE UPON A TIME THERE LIVED A CAT NAMED JOHN. HE SOUGHT THE ONE RING BUT WAS CORRUPTED BY ITS POWER. THEN HE DID BAD STUFF AND STUFF THE END. JUST KIDDING, THEN HIS FRIEND JIM THE DOG SHOWED UP AND WAS SAD AND WEPT AND SOBBED AND CRIED AT HOW FAR HIS FRIEND HAD FALLEN THE END.".toCharArray();
+        // System.out.println("\"Sample\": " + String.valueOf(sample));
+        // System.out.println("Sample T score: " + score(sample, weights, alphabet));
+        // System.out.println("Sample U score: " + score(sample, evenWeights, alphabet));
     }
 
     private static class Tensor { // now it's a sparse array/tree!
@@ -225,16 +227,16 @@ public class FancyPredictor3 {
 
 
     public static Tensor populateTensor(char[] input, YummyArray<Character> alphabet, int contextSize) throws Exception {
-        Tensor result = new Tensor(contextSize, alphabet.size);
+        Tensor result = new Tensor(contextSize+1, alphabet.size);
         // Tensor denominators = new Tensor(contextSize-1, alphabet.size); // could just save these as the `values` of the `Tensors`
         // one level up from the leaves
 
         // tally up all the groups of three characters
-        for (int pos = contextSize-1; pos < input.length; pos++) {
+        for (int pos = contextSize; pos < input.length; pos++) {
             // Find the correct tensor entry for this context
-            int[] index = new int[contextSize]; // the list of indices corresponding to this symbol/token given the preceding context
-            for (int i = 0; i < contextSize; i++) {
-                char symbol = input[pos-(contextSize-1)+i];
+            int[] index = new int[contextSize+1]; // the list of indices corresponding to this symbol/token given the preceding context
+            for (int i = 0; i < contextSize+1; i++) {
+                char symbol = input[pos-(contextSize)+i];
                 try {
                     index[i] = alphabet.indexOf(symbol);
                 } catch (NullPointerException e) {
@@ -254,7 +256,7 @@ public class FancyPredictor3 {
             result.setValue(index, 1 + oldValue);    
             
             // the denominators are stored in the one-up-from leaf nodes
-            int[] contextIndex = Arrays.copyOfRange(index, 0, contextSize-1); // just `indices` with the last index ommitted
+            int[] contextIndex = Arrays.copyOfRange(index, 0, contextSize); // just `indices` with the last index ommitted
             float oldDenom = result.getValue(contextIndex);
             oldDenom = (Float.isNaN(oldDenom) ? 0F : oldDenom);
             result.setValue(contextIndex, 1 + oldDenom);
@@ -302,12 +304,12 @@ public class FancyPredictor3 {
 
     public static float score(char[] input, Tensor weights, YummyArray<Character> alphabet) throws Exception {
         float score = 0;
-        int contextSize = weights.dimension;
+        int contextSize = weights.dimension-1;
         
-        for (int pos = contextSize-1; pos < input.length; pos++) { // sliding window thing
-            int[] index = new int[contextSize]; // the list of indices corresponding to this symbol/token given the preceding context
-            for (int i = 0; i < contextSize; i++) {
-                char symbol = input[pos-(contextSize-1)+i];
+        for (int pos = contextSize; pos < input.length; pos++) { // sliding window thing
+            int[] index = new int[contextSize+1]; // the list of indices corresponding to this symbol/token given the preceding context
+            for (int i = 0; i < contextSize+1; i++) {
+                char symbol = input[pos-(contextSize)+i];
                 try {
                     index[i] = alphabet.indexOf(symbol);
                 } catch (NullPointerException e) {
@@ -316,7 +318,7 @@ public class FancyPredictor3 {
             }
             
             // get the index for the column too (hacky code but I'm in a rush)
-            int[] contextIndex = Arrays.copyOfRange(index, 0, contextSize-1); // just `indices` with the last index ommitted
+            int[] contextIndex = Arrays.copyOfRange(index, 0, contextSize); // just `indices` with the last index ommitted
 
             Tensor column = weights.getSubarray(contextIndex);
             float prob;
@@ -342,10 +344,10 @@ public class FancyPredictor3 {
 
     public static char nextChar(char[] seed, Tensor weights, YummyArray<Character> alphabet) throws Exception {
         int pos = seed.length-1;
-        int contextLength = weights.dimension-1; // Here `contextLength` referse to the number of preceding symbols. 
-        int[] contextIndex = new int[contextLength]; // the list of indices corresponding to this symbol/token given the preceding context
-        for (int i = 0; i < contextLength; i++) {
-            char symbol = seed[pos-(contextLength-1)+i];
+        int contextSize = weights.dimension-1; // Here `contextSize` referse to the number of preceding symbols. 
+        int[] contextIndex = new int[contextSize]; // the list of indices corresponding to this symbol/token given the preceding context
+        for (int i = 0; i < contextSize; i++) {
+            char symbol = seed[pos-(contextSize-1)+i];
             try {
                 contextIndex[i] = alphabet.indexOf(symbol);
             } catch (NullPointerException e) {
