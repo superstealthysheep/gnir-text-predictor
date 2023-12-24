@@ -29,9 +29,6 @@ public class Tensor { // now it's a sparse array/tree!
             value = 0; // this is unnecessary but I'll write it out explicitly
         } else {
             array = new Tensor[sideLength];
-            // for (int i = 0; i < sideLength; i++) {
-            //     array[i] = new Tensor(dimension-1, sideLength);
-            // }
         }
     }
 
@@ -101,7 +98,6 @@ public class Tensor { // now it's a sparse array/tree!
             } else {
                 result.append("X, "); // marker for empty slot
             }
-
         }
         result.append("]");
         return result.toString();
@@ -134,7 +130,6 @@ public class Tensor { // now it's a sparse array/tree!
                 iterator.add(top);
             }
         }
-
         return iterator;
     }
 }

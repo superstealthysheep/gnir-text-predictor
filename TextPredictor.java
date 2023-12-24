@@ -6,7 +6,21 @@ import java.io.*;
 import java.lang.StringBuilder;
 
 public class TextPredictor {
+    static final int EOT = 4;
+    static final int EOF = 26;
     public static void main(String[] args) throws Exception {
+        String trainingString = null;
+        // System.out.println(Arrays.toString(args));
+        int contextSize = 3;
+        int outputLength = 1000;
+        String prompt = "RING";
+
+        if (args.length > 0) {
+            contextSize = Integer.parseInt(args[0]);
+            outputLength = Integer.parseInt(args[1]);
+            prompt = args[2];
+        }
+
         BijectiveArray<Character> alphabet = new BijectiveArray<Character>();
         // char[] letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ ".toCharArray();
         char[] letters = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ 1234567890[]().,?!;:'-\n\"").toCharArray(); // gatsby alphabet
@@ -16,42 +30,49 @@ public class TextPredictor {
 
         // char[] input = "ccGGGGGccGGGcGcccGcGGGGGGcGGGcG".toCharArray();
         // char[] input = "JOHN THE CAT WENT TO THE STORE AND BOUGHT EIGHTEEN DOLLARS OF BREAD TO FEED TO HIS DOG NAMED JIM AND JIM ATE THE BREAD AND THEN JOHN THE CAT DECIDED TO REFLECT ON HIS LIFE UP UNTIL THAT POINT AND SO HE WENT ON A LONG JOURNEY TO THE MOUNTAINS AT THE EDGE OF THE WORLD WHERE A GREAT SAGE TOLD JOHN THE CAT THAT HE PROBABLY SHOULD NOT HAVE ABANDONED JIM THE DOG AT HIS HOME AND COME TO THIS LONELY MOUNTAIN THEN JOHN THE CAT WEPT AND SOBBED AND CRIED THE END".toCharArray();
-        BufferedReader br =  new BufferedReader(new FileReader("01 - The Fellowship Of The Ring.txt"));
+        BufferedReader br;
+        // if (args.length == 0) {
+            br = new BufferedReader(new InputStreamReader(System.in));
+        // } else {
+        //     br = new BufferedReader(new FileReader("01 - The Fellowship Of The Ring.txt"));
+        // }
         StringBuilder sb = new StringBuilder();
-        while(br.ready()) {
-            char c = (char) br.read();
+        int ch =  br.read();
+        while(ch != EOT && ch != EOF && ch != -1) {
+            char c = (char) ch;
             if (c != '\\' && c != '\r') {
                 sb.append(c);
             }
+            ch = br.read();
         }
         br.close();
         char[] input = sb.toString().toUpperCase().toCharArray();
         
-        int contextSize = 6; 
-        Tensor weights = populateTensor(input, alphabet, contextSize);
+        // int contextSize = 3; 
+        Tensor weights = trainPredictor(input, alphabet, contextSize);
         Tensor evenWeights = new Tensor(contextSize, alphabet.size); // completely unpopulated, means even probability
 
         // print tensor
         // System.out.println(weights.toString());
         
         // System.out.println("Source: " + String.valueOf(input));
-        System.out.println("Source T score: " + score(input, weights, alphabet));
-        System.out.println("Source U score: " + score(input, evenWeights, alphabet));
+        // System.out.println("Source T score: " + score(input, weights, alphabet));
+        // System.out.println("Source U score: " + score(input, evenWeights, alphabet));
 
-        char[] seed = "RING F".toCharArray();
+        char[] seed = prompt.toCharArray();
         CharBuffer buff = new CharBuffer(seed);
-        System.out.print("Output: ");
+        // System.out.print("Output: ");
         System.out.print(seed);
         StringBuilder output = new StringBuilder();
-        for (int i = 0; i < 1000; i++) {
+        for (int i = 0; i < outputLength; i++) {
             char next = nextChar(buff, weights, alphabet);
             output.append(next);
             buff.write(next);
         }
         System.out.println(output);
 
-        System.out.println("Output T score: " + score(output.toString().toCharArray(), weights, alphabet));
-        System.out.println("Output U score: " + score(output.toString().toCharArray(), evenWeights, alphabet));
+        // System.out.println("Output T score: " + score(output.toString().toCharArray(), weights, alphabet));
+        // System.out.println("Output U score: " + score(output.toString().toCharArray(), evenWeights, alphabet));
 
         // char[] sample = "WEEP SEEP SLEEP SHEEP LEAP ONCE UPON A TIME THERE LIVED A CAT NAMED JOHN. HE SOUGHT THE ONE RING BUT WAS CORRUPTED BY ITS POWER. THEN HE DID BAD STUFF AND STUFF THE END. JUST KIDDING, THEN HIS FRIEND JIM THE DOG SHOWED UP AND WAS SAD AND WEPT AND SOBBED AND CRIED AT HOW FAR HIS FRIEND HAD FALLEN THE END.".toCharArray();
         // System.out.println("\"Sample\": " + String.valueOf(sample));
@@ -59,9 +80,10 @@ public class TextPredictor {
         // System.out.println("Sample U score: " + score(sample, evenWeights, alphabet));
     }
 
-
-    public static Tensor populateTensor(char[] input, BijectiveArray<Character> alphabet, int contextSize) throws Exception {
-        Tensor result = new Tensor(contextSize+1, alphabet.size);
+    // Returns a Tensor object. Indexing into the tensor with a context (as an array of alphabet indices)
+    // returns a 1-dimensional tensor whose entries correspond to the likelihoods of the next character given that context.
+    public static Tensor trainPredictor(char[] input, BijectiveArray<Character> alphabet, int contextSize) throws Exception {
+        Tensor weights = new Tensor(contextSize+1, alphabet.size);
         // Tensor denominators = new Tensor(contextSize-1, alphabet.size); // could just save these as the `values` of the `Tensors`
         // one level up from the leaves
 
@@ -85,26 +107,22 @@ public class TextPredictor {
 
             // System.out.println(Arrays.toString(index));
             // increment value, denominator
-            float oldValue = result.getValue(index);
+            float oldValue = weights.getValue(index);
             oldValue = (Float.isNaN(oldValue) ? 0F : oldValue);
-            result.setValue(index, 1 + oldValue);    
+            weights.setValue(index, 1 + oldValue); 
             
             // the denominators are stored in the one-up-from leaf nodes
             int[] contextIndex = Arrays.copyOfRange(index, 0, contextSize); // just `indices` with the last index ommitted
-            float oldDenom = result.getValue(contextIndex);
+            float oldDenom = weights.getValue(contextIndex);
             oldDenom = (Float.isNaN(oldDenom) ? 0F : oldDenom);
-            result.setValue(contextIndex, 1 + oldDenom);
+            weights.setValue(contextIndex, 1 + oldDenom);
         }
 
-        // System.out.println(result);
-        // System.out.println(denominators);
-        // normalize so that the sum over k of result[i][j][k] = 1 forall i,j
-        // int[] contextIndex = new int[contextSize-1]; // start off with contextIndex = [0, 0, ..., 0, 0]
-
-        ArrayList<Tensor> columns = result.iterator(1);
+        // normalize
+        ArrayList<Tensor> columns = weights.iterator(1);
         for (Tensor column : columns) { // loop through all the possible preceding contexts [0, ..., 0], [0, ..., 1], etc.
             float denom = column.value;
-            if (column == null) continue; // no need to normalize non-existent columns. Columns should never be null, though.
+            // if (column == null) continue; // no need to normalize non-existent columns. Columns should never be null, though.
             for (int i = 0; i < alphabet.size; i++) {
                 // float old_value = colum;n.getValue()
                 float new_value;
@@ -117,10 +135,8 @@ public class TextPredictor {
                 column.setValue(new int[] {i}, new_value);
             }
         }
-        
-        return result;
+        return weights;
     }
-    // public static int ()
 
     public static float score(char[] input, Tensor weights, BijectiveArray<Character> alphabet) throws Exception {
         float score = 0;
@@ -189,6 +205,7 @@ public class TextPredictor {
             return alphabet.get(alphabet.size-1); // in case everything barely doesn't add up
         } else { // if we have a never-before seen context column
             int idx = (int) (Math.random() * alphabet.size); // maybe consider better priors for this
+            // idea: try again with shorter context size until we get some valid completion
             return alphabet.get(idx);
         }
     }
